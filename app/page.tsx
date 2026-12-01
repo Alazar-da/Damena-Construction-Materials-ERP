@@ -35,12 +35,36 @@ export default function Home() {
   const [mode, setMode] = useState<'login' | 'forgot' | 'setup'>('login');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [loginIdentifier, setLoginIdentifier] = useState('');
+  const [loginPassword, setLoginPassword] = useState('');
+  const [savePassword, setSavePassword] = useState(true);
+  const [hasSavedCredentials, setHasSavedCredentials] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [pending, setPending] = useState(false);
   const [ready, setReady] = useState(false);
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem('damena_saved_login');
+      if (raw) {
+        const parsed = JSON.parse(decodeURIComponent(atob(raw))) as {
+          username?: string;
+          password?: string;
+        };
+        if (parsed.username) {
+          setLoginIdentifier(parsed.username);
+          setLoginPassword(parsed.password || '');
+          setSavePassword(true);
+          setHasSavedCredentials(true);
+        }
+      }
+    } catch {
+      // Ignore malformed stored credentials
+    }
+  }, []);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -197,19 +221,70 @@ export default function Home() {
               LOGIN MODE
           ========================================================================= */}
           {mode === 'login' && (
-            <form action={login} className="space-y-4">
-              {/* Email */}
+            <form
+              action={login}
+              onSubmit={() => {
+                try {
+                  if (savePassword && loginIdentifier.trim()) {
+                    const encoded = btoa(
+                      encodeURIComponent(
+                        JSON.stringify({
+                          username: loginIdentifier.trim(),
+                          password: loginPassword,
+                        })
+                      )
+                    );
+                    localStorage.setItem('damena_saved_login', encoded);
+                  } else {
+                    localStorage.removeItem('damena_saved_login');
+                  }
+                } catch {
+                  // Ignore storage errors
+                }
+
+                try {
+                  const win = window as unknown as {
+                    PasswordCredential?: new (data: {
+                      id: string;
+                      password: string;
+                      name?: string;
+                    }) => Credential;
+                  };
+                  if (
+                    savePassword &&
+                    win.PasswordCredential &&
+                    navigator.credentials?.store &&
+                    loginIdentifier.trim() &&
+                    loginPassword
+                  ) {
+                    const cred = new win.PasswordCredential({
+                      id: loginIdentifier.trim(),
+                      password: loginPassword,
+                      name: loginIdentifier.trim(),
+                    });
+                    void navigator.credentials.store(cred);
+                  }
+                } catch {
+                  // Ignore PasswordCredential errors
+                }
+              }}
+              className="space-y-4"
+            >
+              {/* Email / Username */}
               <div className="space-y-1.5">
-                <label className="block text-xs font-bold text-slate-300">
-                  ኢሜይል
+                <label htmlFor="login-username" className="block text-xs font-bold text-slate-300">
+                  ኢሜይል / የተጠቃሚ ስም
                 </label>
                 <div className="relative flex items-center">
                   <Mail className="absolute left-3.5 w-4 h-4 text-slate-500 pointer-events-none" />
                   <input
+                    id="login-username"
                     name="email"
                     type="text"
                     required
                     autoComplete="username"
+                    value={loginIdentifier}
+                    onChange={(e) => setLoginIdentifier(e.target.value)}
                     placeholder="superadmin"
                     className="w-full h-11 bg-slate-950 border border-slate-800 rounded-xl pl-10 pr-3.5 text-sm text-white placeholder-slate-600 outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20 font-medium"
                   />
@@ -219,7 +294,7 @@ export default function Home() {
               {/* Password */}
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between">
-                  <label className="block text-xs font-bold text-slate-300">
+                  <label htmlFor="login-password" className="block text-xs font-bold text-slate-300">
                     የይለፍ ቃል
                   </label>
                   <button
@@ -238,10 +313,13 @@ export default function Home() {
                 <div className="relative flex items-center">
                   <Lock className="absolute left-3.5 w-4 h-4 text-slate-500 pointer-events-none" />
                   <input
+                    id="login-password"
                     name="password"
                     type={showPassword ? 'text' : 'password'}
                     required
                     autoComplete="current-password"
+                    value={loginPassword}
+                    onChange={(e) => setLoginPassword(e.target.value)}
                     placeholder="••••••••••••"
                     className="w-full h-11 bg-slate-950 border border-slate-800 rounded-xl pl-10 pr-10 text-sm text-white placeholder-slate-600 outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20 font-mono"
                   />
@@ -258,6 +336,39 @@ export default function Home() {
                     )}
                   </button>
                 </div>
+              </div>
+
+              {/* Save Password / Remember Credentials */}
+              <div className="flex items-center justify-between gap-2 pt-0.5">
+                <label className="inline-flex items-center gap-2 text-xs text-slate-300 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={savePassword}
+                    onChange={(e) => setSavePassword(e.target.checked)}
+                    className="w-4 h-4 rounded border-slate-700 bg-slate-950 text-sky-500 focus:ring-sky-500/30 cursor-pointer accent-sky-500"
+                  />
+                  <span>የይለፍ ቃል አስቀምጥ</span>
+                </label>
+
+                {hasSavedCredentials && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      try {
+                        localStorage.removeItem('damena_saved_login');
+                      } catch {
+                        // Ignore
+                      }
+                      setLoginIdentifier('');
+                      setLoginPassword('');
+                      setHasSavedCredentials(false);
+                      setSavePassword(false);
+                    }}
+                    className="text-[11px] text-slate-400 hover:text-rose-400 transition-colors cursor-pointer"
+                  >
+                    የተቀመጠውን አጥፋ
+                  </button>
+                )}
               </div>
 
               {/* Sign In Button */}
