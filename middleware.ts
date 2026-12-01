@@ -25,19 +25,16 @@ export async function middleware(request: NextRequest) {
     return NextResponse.redirect(new URL('/', request.url));
   }
 
-  // Fast path for internal Next.js RSC transitions:
-  // When already inside /app and auth cookie exists, pass through immediately
-  // avoiding duplicate blocking remote network round-trips to Supabase Auth API
-  const isRsc =
-    request.headers.get('rsc') === '1' ||
-    request.headers.has('next-router-state-tree') ||
-    request.headers.has('x-next-router-prefetch');
+  // Skip Supabase auth round-trip only for background router prefetches
+  const isPrefetch =
+    request.headers.has('x-next-router-prefetch') ||
+    request.headers.get('purpose') === 'prefetch';
 
-  if (isRsc && isProtectedRoute && hasAuthCookie) {
+  if (isPrefetch && isProtectedRoute && hasAuthCookie) {
     return NextResponse.next();
   }
 
-  // Full page loads & Login verification
+  // Full page loads, navigations & Login verification
   let response = NextResponse.next({ request });
   const rawUrl =
     process.env.NEXT_PUBLIC_SUPABASE_URL ||
@@ -55,21 +52,32 @@ export async function middleware(request: NextRequest) {
   const client = createServerClient(supabaseUrl, supabaseKey, {
     cookies: {
       getAll: () => request.cookies.getAll(),
-      setAll: (values) =>
-        values.forEach(({ name, value, options }) => {
+      setAll: (values) => {
+        values.forEach(({ name, value }) => {
           request.cookies.set(name, value);
-          response = NextResponse.next({ request });
+        });
+        response = NextResponse.next({ request });
+        values.forEach(({ name, value, options }) => {
           response.cookies.set(name, value, options);
-        }),
+        });
+      },
     },
   });
+
+  const redirectWithCookies = (pathname: string) => {
+    const redirectResponse = NextResponse.redirect(new URL(pathname, request.url));
+    response.cookies.getAll().forEach((cookie) => {
+      redirectResponse.cookies.set(cookie);
+    });
+    return redirectResponse;
+  };
 
   const {
     data: { user },
   } = await client.auth.getUser();
 
   if (isProtectedRoute && !user) {
-    return NextResponse.redirect(new URL('/', request.url));
+    return redirectWithCookies('/');
   }
 
   if (user) {
@@ -95,24 +103,24 @@ export async function middleware(request: NextRequest) {
 
     if ((isRootRoute || isLoginRoute) && request.nextUrl.searchParams.get('setup') !== '1') {
       if (isSuperAdmin) {
-        return NextResponse.redirect(new URL('/owner', request.url));
+        return redirectWithCookies('/owner');
       }
       if (isManager) {
-        return NextResponse.redirect(new URL('/manager', request.url));
+        return redirectWithCookies('/manager');
       }
-      return NextResponse.redirect(new URL('/app', request.url));
+      return redirectWithCookies('/app');
     }
 
     if (isOwnerRoute && !isSuperAdmin) {
-      return NextResponse.redirect(new URL(isManager ? '/manager' : '/app', request.url));
+      return redirectWithCookies(isManager ? '/manager' : '/app');
     }
 
     if (isAppRoute && isManager) {
-      return NextResponse.redirect(new URL('/manager', request.url));
+      return redirectWithCookies('/manager');
     }
 
     if (isManagerRoute && isAdmin) {
-      return NextResponse.redirect(new URL('/app', request.url));
+      return redirectWithCookies('/app');
     }
   }
 
