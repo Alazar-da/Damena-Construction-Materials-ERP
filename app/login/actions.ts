@@ -15,7 +15,8 @@ export async function login(formData: FormData) {
   }
 
   const client = await db();
-  const email = String(formData.get('email') || '').trim();
+  const rawLogin = String(formData.get('email') || '').trim();
+  const email = rawLogin.includes('@') ? rawLogin : `${rawLogin.toLowerCase()}@damena.et`;
   const password = String(formData.get('password') || '').trim();
 
   const { data, error } = await client.auth.signInWithPassword({

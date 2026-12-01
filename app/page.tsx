@@ -207,10 +207,10 @@ export default function Home() {
                   <Mail className="absolute left-3.5 w-4 h-4 text-slate-500 pointer-events-none" />
                   <input
                     name="email"
-                    type="email"
+                    type="text"
                     required
-                    autoComplete="email"
-                    placeholder="name@damena.et"
+                    autoComplete="username"
+                    placeholder="superadmin"
                     className="w-full h-11 bg-slate-950 border border-slate-800 rounded-xl pl-10 pr-3.5 text-sm text-white placeholder-slate-600 outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20 font-medium"
                   />
                 </div>
